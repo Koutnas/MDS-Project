@@ -11,6 +11,7 @@ function updateWebUI(port,psk,uniqueId, is_selected){
         <td class="font-monospace text-warning">${port}</td>
         <td class="font-monospace">${psk}</td>
         <td>
+            <a class="btn btn-sm btn-outline-info" href="/speaker/${uniqueId}/instructions" target="_blank">Instructions</a>
             <button class="btn btn-sm btn-outline-danger" onclick="deleteSpeaker('${uniqueId}', '${speakerName}')">Delete</button>
         </td>
     `;
@@ -53,3 +54,12 @@ function setCardLive(uniqueId, isSelected, isUp) {
     }
 }
 
+// "ON AIR" badge in the navbar + signal-lost alert
+function setOnAir(status) {
+    const onAir = document.getElementById('on-air');
+    const alertBox = document.getElementById('alert-box');
+    onAir.textContent = `ON AIR: ${status.live_name}`;
+    onAir.className = 'badge ' + (status.live_scene === 'Standby' ? 'bg-secondary' : status.is_up ? 'bg-success' : 'bg-danger');
+    alertBox.textContent = status.is_up ? '' : `${status.live_name} has no signal!`;
+    alertBox.classList.toggle('d-none', status.is_up);
+}

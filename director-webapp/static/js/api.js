@@ -108,3 +108,18 @@ setInterval(async () => {
     await refreshPreviews()
 
 }, 2000); // Automatically call when the page is reloaded
+
+// ON AIR status
+async function refreshStatus() {
+    try {
+        const response = await fetch("/api/status");
+        if (!response.ok) {
+            throw new Error(`Response status: ${response.status}`);
+        }
+        setOnAir(await response.json());
+    } catch (error) {
+        console.error(error.message);
+    }
+}
+
+setInterval(refreshStatus, 2000);

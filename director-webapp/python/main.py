@@ -4,6 +4,7 @@ import obsService
 import cryptoService
 import heartbeat
 import os
+from flask import Response  # role 3: plain-text speaker instructions
 
 app = Flask(__name__, template_folder='../html', static_folder='../static')
 
@@ -44,7 +45,7 @@ def login():
 @login_required
 def dashboard():
     obsController.connect() #Connecting to OBS
-    return render_template('web-app.html')
+    return render_template('web-app.html', info=obsController.get_info_bar())
 
 ############################################################################## endopoint APIs
 
@@ -119,6 +120,69 @@ def refresh_previews():
         result[uniqueId] = uri
     result["0"] = obsController.get_screenshot_uri("Standby")
     return jsonify(result)
+
+############################################################################## Role 3: info bar, ON AIR, speaker instructions
+
+# Address shown to speakers in their instructions (public IP / domain of the central server).
+# If not set, the host the director used to open the web UI is used.
+SRT_PUBLIC_HOST = os.environ.get("SRT_PUBLIC_HOST")
+
+@app.route('/info-bar', methods=['POST'])
+@login_required
+def info_bar_form():
+    """Plain HTML form (no JS) - text and colors of the info bar."""
+    obsController.set_info_bar(
+        text=request.form.get('text', ''),
+        text_color=request.form.get('text_color'),
+        bar_color=request.form.get('bar_color'),
+    )
+    flash('Info bar updated')
+    return redirect(url_for('dashboard'))
+
+@app.route('/speaker/<uniqueId>/instructions')
+@login_required
+def speaker_instructions(uniqueId):
+    """Plain-text instructions for a speaker - opens in a new tab, ready to copy and send."""
+    speaker = sceneCache.get(uniqueId)
+    if speaker is None:
+        return "Speaker not found", 404
+    host = SRT_PUBLIC_HOST or request.host.split(':')[0]
+    port, psk = speaker["port"], speaker["psk"]
+    url = f"srt://{host}:{port}?mode=caller&passphrase={psk}&pbkeylen=16&streamid={uniqueId}"
+    text = f"""Instructions for speaker: Speaker {port - 9000}
+==========================================
+
+Identifier (Stream ID):  {uniqueId}
+SRT port:                {port}
+Pre-shared key (PSK):    {psk}
+Encryption:              AES-128 (pbkeylen=16)
+
+SRT address:
+{url}
+
+--- Option A: OBS Studio ---
+Settings -> Stream -> Service: Custom
+Server: {url}
+Stream key: (leave empty)
+Recommended: x264, 2500 kbps, keyframe interval 2 s.
+
+--- Option B: FFmpeg (test pattern) ---
+ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440 -c:v libx264 -preset veryfast -tune zerolatency -g 60 -b:v 2500k -c:a aac -b:a 128k -f mpegts "{url}"
+"""
+    return Response(text, mimetype="text/plain; charset=utf-8")
+
+@app.route("/api/status")
+@login_required
+def status():
+    """What is on air right now and whether it has a signal (for the ON AIR badge)."""
+    live_scene = obsController.get_live_scene()
+    if live_scene.startswith("Scene_"):
+        live_name = f"Speaker {live_scene[6:]}"
+        is_up = obsController.is_stream_live(live_scene, f"SRT_{live_scene[6:]}")
+    else:
+        live_name = live_scene
+        is_up = True
+    return jsonify({"live_scene": live_scene, "live_name": live_name, "is_up": is_up})
 
 #######################################HELPER NO WEB ACCESS###########################################
 
