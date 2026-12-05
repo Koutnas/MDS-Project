@@ -1,18 +1,5 @@
 # MDS project
 
-## Directory Structure
-
-* **`/nginx`**: Contains the complete Nginx server configuration, including the RTMP module setup and the site configuration. All generated temporary files, such as HLS fragments and temporary video files in the `temp` subdirectories, must be deleted from here before the final submission.
-* **`/director-webapp`**: Contains the server-side program code in Python and the web interface built with HTML5, CSS, and Javascript. This application handles the logic for commanding the central OBS Studio instance via the WebSocket protocol.
-* **`/support-scripts`**: Houses all auxiliary scripts, primarily the FFmpeg commands required to convert the program stream into at least three qualitative variants with different resolutions and bitrates. Plus for generation of SRT streams into OBS.
-* **`/obs-conf`**: Stores the required configuration of the central OBS server, specifically the exported scene collection and profile.
-
-## Development Rules
-
-* **Branching**: Always create and work on a separate branch for any new feature or assigned role task.
-* **Merging**: Merge your branch into the `main` branch only when your specific part is fully functional, tested, and complete. 
-* **`.gitignore`**: Maintain a `.gitignore` file to prevent committing local dependencies (like Python virtual environments) and generated temporary files, such as HLS fragments or intermediate video files.
-
 ## Video pipeline (OBS → nginx → ffmpeg → HLS)
 
 ```
@@ -41,21 +28,31 @@ OBS ──RTMP──> rtmp://127.0.0.1/obs/program          (endpoint len pre OB
 * ffmpeg v PATH alebo v `C:\ffmpeg\ffmpeg\bin\ffmpeg.exe`
 * NVIDIA GPU pre hardvérové kódovanie (bez nej spusti transkodér s parametrom `cpu`)
 * OBS Studio 28+
+* Python 3.12+
 
-### Spustenie
+### Režisérská webová aplikace
 
-1. **Certifikát** – v `nginx/conf/ssl/` je pripravený self-signed certifikát pre `localhost` a `127.0.0.1`.
-   Ak chceš otvárať stránku z mobilu cez IP adresu počítača, vygeneruj nový:
-   `support-scripts\gen-cert.bat 192.168.x.y` (potrebuje openssl z Git for Windows).
+1. **Instalace**
+   ```powershell
+   cd director-webapp
+   python -m venv .venv
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   ```
+2. **Tajné klíče**: `python python\setup_env.py` vytvoří `python/.env` a vypíše heslo pro OBS WebSocket a heslo režiséra.
+3. **OBS**
+   * *Profil → Importovat* → `obs-conf/profile` a vyber ho.
+   * *Nástroje → Nastavení WebSocket serveru*: zapnout, port 4455, heslo = `OBS_WS_PASSWORD` z `.env`.
+4. **Spuštění** (OBS musí běžet): `python python\main.py`, pak otevři `https://localhost:8443` a přihlas se heslem režiséra.
+
+### Spustenie Nginx
+
+1. **Certifikát** – `support-scripts\gen-cert.ps1`.
 2. **Video časť** – dvojklik na `start-video.bat` v koreni repozitára (otvorí 2 okná: nginx a transkodér).
    Bez NVIDIA GPU: `start-video.bat cpu`. Jednotlivo: `nginx\start-nginx.bat` a `support-scripts\transcode.bat`.
-3. **OBS** – *Nastavenia → Stream*:
-   * Služba: **Vlastné…**
-   * Server: `rtmp://127.0.0.1/obs`
-   * Kľúč streamu: `program`
-
-   *Nastavenia → Výstup* (režim Pokročilý): bitrate videa ~8000 kb/s, interval kľúčových snímok **2 s**.
-   *Nastavenia → Video*: výstupné rozlíšenie **1920×1080**, 30 fps.
+3. **OBS** – *Profil → Importovat* → `obs-conf/profile` a vyber ho v menu *Profil*
+   (nastaví stream na `rtmp://127.0.0.1/obs`, klíč `program`, 1920×1080 @ 30 fps, 8000 kb/s, klíčové snímky 2 s)
    Potom **Spustiť vysielanie**.
 4. **Divák** – otvor `https://localhost/` (prehliadač upozorní na self-signed certifikát → *Pokračovať*).
    Kým OBS nevysiela, stránka zobrazuje hlášku o čakaní; prehrávač sa objaví sám do pár sekúnd od začiatku vysielania.

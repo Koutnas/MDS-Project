@@ -5,17 +5,21 @@ import cryptoService
 import heartbeat
 import os
 from flask import Response  # role 3: plain-text speaker instructions
+from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
 
 app = Flask(__name__, template_folder='../html', static_folder='../static')
 
-
-obsController = obsService.OBSController()
-crypto = cryptoService.CryptoService()
+obsController = obsService.OBSController(password=os.environ["OBS_WS_PASSWORD"])
+crypto = cryptoService.CryptoService(hash=os.environ["DIRECTOR_PASSWORD_HASH"])
 sceneCache = {} #Holds state for updating the preview
-heart = heartbeat.Heartbeat()
+heart = heartbeat.Heartbeat(password=os.environ["OBS_WS_PASSWORD"])
 
-app.secret_key = 'replace-this-with-a-random-secure-string'
-DIRECTOR_PASSWORD = "admin"
+app.secret_key = os.environ["FLASK_SECRET_KEY"]
+app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_SAMESITE="Lax")
 
 #Some random function that ensures you cannot access api endpoints and dashboard unauthenticated
 def login_required(f):
@@ -34,7 +38,7 @@ def index():
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
-        if request.form.get('password') == DIRECTOR_PASSWORD:
+        if crypto.check_director_password(request.form.get('password')):
             session['logged_in'] = True
             return redirect(url_for('dashboard'))
         else:
@@ -193,8 +197,6 @@ def get_live_port():
         live_port = int(live_scene_name[6:]) + 9000 #Quick hack to get the live scene port which is tracked
     return live_port
 
-
 if __name__ == '__main__':
-    if os.environ.get("WERKZEUG_RUN_MAIN") == "true":
-        heart.start_heartbeat()
-    app.run(debug=True, host='127.0.0.1', port=5000)
+    heart.start_heartbeat()
+    app.run(debug=False, host='127.0.0.1', port=5000)

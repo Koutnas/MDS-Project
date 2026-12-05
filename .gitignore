@@ -1,5 +1,6 @@
 .venv
 __pycache__
+.env
 
 # nginx - vygenerovane docasne subory
 nginx/temp/

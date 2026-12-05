@@ -1,6 +1,8 @@
 import obsws_python as obs
 from obsws_python.error import OBSSDKRequestError, OBSSDKError
 from pathlib import Path
+import threading   # FIX
+import functools   # FIX
 
 
 # ---- Info bar (role 3): background + text shared by all scenes ----
@@ -26,19 +28,45 @@ def obs_to_hex(value):
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
+# FIX: one OBS call at a time. The websocket is shared and not thread-safe;
+# parallel Flask requests were stealing each other's replies and hanging forever.
+def _locked(fn): # Decorator that makes the calls thread safe
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            try:
+                return fn(self, *args, **kwargs)
+            except OBSSDKRequestError:
+                raise              # OBS replied with an error -> connection is fine
+            except Exception:
+                self._reset()      # timeout / dead socket -> reconnect on next call
+                raise
+    return wrapper
+
+
 class OBSController:
     def __init__(self, host="localhost", port=4455, password="SuperSecretOBSPass"):
         self.host = host
         self.port = port
         self.password = password
         self.client = None
+        self._lock = threading.RLock()   # FIX (RLock: locked methods can call each other)
         self._text_kind = None   # info bar: detected text source kind
         self._color_kind = None
         self._ensure_standby() #To create the default infographic scene
 
+    def _reset(self):  # FIX: drop a broken connection so the next call reconnects cleanly
+        if self.client is not None:
+            try:
+                self.client.disconnect()
+            except Exception:
+                pass
+        self.client = None
+
     def _input_exists(self, name):
         return any(i["inputName"] == name for i in self.client.get_input_list().inputs)
 
+    @_locked  # FIX
     def _ensure_standby(self):
         standby = "Standby"
         standby_input = "Standby_Video"
@@ -66,6 +94,7 @@ class OBSController:
             c.create_input(standby, standby_input, "ffmpeg_source", settings, True)
         self._fit_source(standby, standby_input)
         self.add_info_bar(standby)
+        self.switch_obs_scene(standby)
         
     def _fit_source(self, scene, source, mode="OBS_BOUNDS_SCALE_OUTER"):
         c = self.client
@@ -86,12 +115,15 @@ class OBSController:
 
     #################################################################################################
 
+    @_locked  # FIX
     def connect(self):
         """Establishes the WebSocket connection to OBS."""
         if not self.client:
-            self.client = obs.ReqClient(host=self.host, port=self.port, password=self.password)
+            self.client = obs.ReqClient(host=self.host, port=self.port, password=self.password,
+                                        timeout=5)  # FIX: fail instead of hanging forever
             print("Connected to OBS WebSocket.")
 
+    @_locked  # FIX
     def configure_srt(self, srt_port, stream_id, psk):
         """Constructs the SRT URL and applies it to OBS."""
         ctx = srt_port-9000
@@ -120,11 +152,12 @@ class OBSController:
         self._fit_source(scene_name, scene_input)
         self.add_info_bar(scene_name)
 
+    @_locked  # FIX
     def remove_srt(self, srt_port):
         """Removes the SRT input and its scene from OBS."""
         ctx = srt_port - 9000
         if not self.client:
-            self.client = self.connect()
+            self.connect()  # FIX: was "self.client = self.connect()", which set client to None
 
         try:
             self.client.remove_input(f"SRT_{ctx}")
@@ -138,11 +171,13 @@ class OBSController:
             if e.code != 600:
                 raise
     
+    @_locked  # FIX
     def switch_obs_scene(self,scene_name):
         if not self.client:
             self.connect()
         self.client.set_current_program_scene(scene_name)
 
+    @_locked  # FIX
     def get_screenshot_uri(self, scene_name, width=640, height=360, quality=60):
         if not self.client:
                 self.connect()
@@ -151,22 +186,29 @@ class OBSController:
                 name=scene_name, img_format="jpg",
                 width=width, height=height, quality=quality,
             )
+        except OBSSDKRequestError:  # FIX: OBS said no (e.g. scene gone) -> connection is fine
+            return None
         except (OBSSDKError, OSError):
+            self._reset()           # FIX: timeout / dead socket -> reconnect next time
             return None 
         return resp.image_data
 
+    @_locked  # FIX
     def is_stream_live(self,scene_name, source_name):
-        
+        if not self.client:  # FIX: was missing
+            self.connect()
         item_id = self.client.get_scene_item_id(scene_name, source_name).scene_item_id
         transform = self.client.get_scene_item_transform(scene_name, item_id).scene_item_transform
         
         return transform.get("sourceWidth", 0) > 0
 
+    @_locked  # FIX
     def get_live_scene(self):
         if not self.client:
             self.connect()
         return self.client.get_current_program_scene().current_program_scene_name
 
+    @_locked  # FIX
     def start_stream(self):
         """Triggers OBS to begin streaming."""
         if self.client:
@@ -218,6 +260,7 @@ class OBSController:
             settings.update(self._text_color_settings(DEFAULT_TEXT_COLOR))
             self.client.create_input(scene, INFO_TEXT, self._text_kind, settings, True)
 
+    @_locked  # FIX
     def add_info_bar(self, scene):
         """Adds the info bar (background + text) on top of the scene, at the bottom of the frame."""
         if not self.client:
@@ -240,6 +283,7 @@ class OBSController:
             count = len(c.get_scene_item_list(scene).scene_items)
             c.set_scene_item_index(scene, item_id, count - 1)
 
+    @_locked  # FIX
     def get_info_bar(self):
         """Returns the current text and colors of the info bar."""
         if not self.client:
@@ -255,6 +299,7 @@ class OBSController:
             "bar_color": obs_to_hex(bg["color"]) if "color" in bg else DEFAULT_BAR_COLOR,
         }
 
+    @_locked  # FIX
     def set_info_bar(self, text=None, text_color=None, bar_color=None):
         """Changes the info bar. Applies to all scenes at once (shared sources)."""
         if not self.client:

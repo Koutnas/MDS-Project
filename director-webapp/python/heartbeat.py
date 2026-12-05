@@ -2,17 +2,18 @@ import os,threading
 import obsService as obs
 
 class Heartbeat:
-    def __init__(self):
+    def __init__(self,password):
         self.controller = None            # created inside the worker thread
         self.stop = threading.Event()
         self._thread = None
+        self.password = password
 
     def run_check(self):
         ctr = 0
         while not self.stop.is_set():
             try:
                 if self.controller is None:
-                    self.controller = obs.OBSController()
+                    self.controller = obs.OBSController(password=self.password)
                     self.controller.connect()
 
                 scene_name = self.controller.get_live_scene()

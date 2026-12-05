@@ -1,11 +1,16 @@
 import secrets
+import os
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError, InvalidHashError
 
 
 class CryptoService():
 
-    def __init__(self):
+    def __init__(self,hash):
         self.port_num = 9000
         self.srtids = set([])
+        self.ph = PasswordHasher()
+        self.hash = hash
 
     def generate_srt_credentials(self,bits=128):
         """
@@ -21,3 +26,8 @@ class CryptoService():
         self.port_num += 1
         
         return stream_id, passphrase, self.port_num
+    def check_director_password(self,password):
+        try:
+            return self.ph.verify(self.hash, password)
+        except (VerificationError, InvalidHashError):
+            return False
