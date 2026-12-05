@@ -44,7 +44,7 @@ OBS ──RTMP──> rtmp://127.0.0.1/obs/program          (endpoint len pre OB
 3. **OBS**
    * *Profil → Importovat* → `obs-conf/profile` a vyber ho.
    * *Nástroje → Nastavení WebSocket serveru*: zapnout, port 4455, heslo = `OBS_WS_PASSWORD` z `.env`.
-4. **Spuštění** (OBS musí běžet): `python python\main.py`, pak otevři `https://localhost:8443` a přihlas se heslem režiséra.
+4. **Spuštění** (OBS musí běžet): `python python\main.py`, pak spusťit nginx a otevři `https://localhost:8443` a přihlas se heslem režiséra.
 
 ### Spustenie Nginx
 
@@ -58,10 +58,6 @@ OBS ──RTMP──> rtmp://127.0.0.1/obs/program          (endpoint len pre OB
    Kým OBS nevysiela, stránka zobrazuje hlášku o čakaní; prehrávač sa objaví sám do pár sekúnd od začiatku vysielania.
 
 Z iného zariadenia v sieti: `https://<IP-počítača>/` – vo Windows Firewall treba povoliť porty 443 (a 8443 pre réžiu).
-
-### Pred odovzdaním
-
-Vypni nginx a transkodér a spusti `support-scripts\clean-temp.bat` – zmaže HLS fragmenty, logy a nahrávky.
 
 ### Poznámky
 
